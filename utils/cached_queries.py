@@ -53,6 +53,9 @@ def clear_cached_queries() -> None:
     get_active_department_count.clear()
     get_week_export_rows.clear()
     get_all_weeks_export_rows.clear()
+    # Excel export bytes cache -- veri degisince tazelenmesi icin.
+    get_week_excel_bytes.clear()
+    get_all_weeks_excel_bytes.clear()
     # get_manual_site_aggregates artik cache'siz -- her cagride
     # DB'den taze okur, invalidation gerekmez.
 
@@ -441,3 +444,48 @@ def get_week_export_rows(week_iso: str) -> list[dict[str, Any]]:
         }
         for row in rows
     ]
+
+
+# ---------------------------------------------------------------------------
+# Excel export bytes cache
+# ---------------------------------------------------------------------------
+# Admin panel her rerun'da (buton, tab, selectbox, download...)
+# build_week_excel + build_all_weeks_excel'i tekrar tekrar cagiriyordu.
+# Bu 2 fonksiyon 5000+ satir kod + 59 chart urettigi icin ~5-15 sn suruyor.
+# Cache: ayni parametreler icin bytes'i hafizadan doner, veri degistiginde
+# clear_cached_queries() -> underlying cache clear -> bir sonraki render'da
+# parametreler farkli hash'e sahip -> otomatik cache miss -> yeniden uretim.
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def get_week_excel_bytes(
+    export_rows: list[dict[str, Any]],
+    excel_week: str,
+    week_human: str,
+    all_weeks_rows: list[dict[str, Any]],
+    manual_aggs: list[dict[str, Any]],
+    targets_by_week_site: dict[str, dict[int, float]],
+    site_labels: dict[int, tuple[str, str]],
+    ratios_by_site_id: dict[int, float],
+) -> bytes:
+    """build_week_excel'in cache'li karsiligi."""
+    from utils.excel_export import build_week_excel
+    return build_week_excel(
+        export_rows,
+        excel_week,
+        week_human,
+        all_weeks_rows=all_weeks_rows,
+        manual_aggs=manual_aggs,
+        targets_by_week_site=targets_by_week_site,
+        site_labels=site_labels,
+        ratios_by_site_id=ratios_by_site_id,
+    )
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def get_all_weeks_excel_bytes(
+    all_weeks_rows: list[dict[str, Any]],
+) -> bytes:
+    """build_all_weeks_excel'in cache'li karsiligi (long-format tum haftalar)."""
+    from utils.excel_export import build_all_weeks_excel
+    return build_all_weeks_excel(all_weeks_rows)

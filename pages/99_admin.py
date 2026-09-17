@@ -43,11 +43,12 @@ from utils.auth import hash_password, require_admin, restore_session_from_query
 from utils.cached_queries import (
     clear_cached_queries,
     get_active_department_count,
+    get_all_weeks_excel_bytes,
     get_all_weeks_export_rows,
     get_manual_site_aggregates,
+    get_week_excel_bytes,
     get_week_export_rows,
 )
-from utils.excel_export import build_all_weeks_excel, build_week_excel
 from utils.site_targets import (
     all_target_effective_weeks,
     create_new_period as create_target_period,
@@ -2339,15 +2340,18 @@ if _is_active("excel"):
             }
         c1, c2 = st.columns(2)
         if export_rows:
-            week_bytes = build_week_excel(
+            # Cache'li wrapper -- ayni parametrelerle 2. render'da bytes
+            # hafizadan geliyor. Veri degistiginde clear_cached_queries
+            # otomatik siliyor.
+            week_bytes = get_week_excel_bytes(
                 export_rows,
                 excel_week,
                 format_week_human(excel_week),
-                all_weeks_rows=all_weeks_rows,
-                manual_aggs=manual_aggs,
-                targets_by_week_site=excel_targets,
-                site_labels=excel_site_labels,
-                ratios_by_site_id=excel_ratios,
+                all_weeks_rows,
+                manual_aggs,
+                excel_targets,
+                excel_site_labels,
+                excel_ratios,
             )
             c1.download_button(
                 "Seçili Haftayı İndir",
@@ -2362,7 +2366,9 @@ if _is_active("excel"):
 
         if all_weeks_rows:
             today_str = now_tr().strftime("%Y-%m-%d")
-            all_bytes = build_all_weeks_excel(all_weeks_rows)
+            # Cache'li -- tum haftalar exceli long-format, agırlıklı
+            # olarak DB verisi degismedikce ayni bytes doner.
+            all_bytes = get_all_weeks_excel_bytes(all_weeks_rows)
             c2.download_button(
                 f"Tüm Haftaları İndir ({len(all_weeks_rows)} satır)",
                 data=all_bytes,
