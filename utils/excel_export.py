@@ -513,6 +513,9 @@ def _build_uretim_yeri_kirilim_sheet(
     without re-scanning the rows.
     """
     ws = wb.create_sheet("Üretim Yeri Kırılımı")
+    # Kullanici istegi: sheet gizli (hidden), diger sheet'ler icin
+    # aggregate return degeri hala kullaniliyor.
+    ws.sheet_state = "hidden"
 
     headers = [
         "Üretim Yeri", "Bölüm",
@@ -863,8 +866,8 @@ def _build_renk_ozeti_sheet(wb: Workbook, rows: list[dict[str, Any]]) -> None:
     """Sheet 4: per-color aggregate for the selected week."""
     ws = wb.create_sheet("Renk Özeti")
     headers = [
-        "Renk", "Boş", "Proseste", "Dolu", "Dolu içindeki Kanban",
-        "Hurdaya ayrılacak", "Rondela", "Toplam Konteyner",
+        "Renk", "Boş", "Proseste", "Dolu",
+        "Rondela", "Toplam Konteyner",
     ]
     ws.append(headers)
     _style_header_row(ws, len(headers), wrap_text=True, row_height=42)
@@ -893,8 +896,8 @@ def _build_renk_ozeti_sheet(wb: Workbook, rows: list[dict[str, Any]]) -> None:
         c = color_aggs[color]
         bdh = c["empty"] + c["wip"] + c["full"] + c["scrap"] + c.get("rondela", 0)
         values = [
-            color, c["empty"], c["wip"], c["full"], c["kanban"],
-            c["scrap"], c.get("rondela", 0), bdh,
+            color, c["empty"], c["wip"], c["full"],
+            c.get("rondela", 0), bdh,
         ]
         ws.append(values)
         totals["empty"] += c["empty"]
@@ -921,8 +924,8 @@ def _build_renk_ozeti_sheet(wb: Workbook, rows: list[dict[str, Any]]) -> None:
         total_row_idx = ws.max_row + 1
         ws.append([
             "TOPLAM",
-            totals["empty"], totals["wip"], totals["full"], totals["kanban"],
-            totals["scrap"], totals["rondela"], totals["bdh"],
+            totals["empty"], totals["wip"], totals["full"],
+            totals["rondela"], totals["bdh"],
         ])
         for col_idx in range(1, len(headers) + 1):
             cell = ws.cell(row=total_row_idx, column=col_idx)
@@ -1632,8 +1635,11 @@ def _build_ozet_charts_sheet(
     # bold so they pop against the colored fill. Small segments may have
     # the label spill outside, where readability falls back to the chart
     # background (acceptable trade-off; user accepted this).
+    # M11: Beyaz label yerine SIYAH. Pozisyon "outEnd" (bar ustu), beyaz
+    # arka plan uzerinde siyah net okunur.
     chart1.dataLabels = _value_only_labels(
-        "ctr", txPr=_white_bold_label_props(),
+        "outEnd",
+        txPr=_bold_large_label_props(size_pt=9, color="0F172A"),
     )
     chart1.legend.position = "b"
     chart1.legend.overlay = False
@@ -1789,10 +1795,11 @@ def _build_ozet_charts_sheet(
         gp = GraphicalProperties()
         gp.line = LineProperties(solidFill=_rel_line_color, w=28000)
         s.graphicalProperties = gp
-    # Position 'b' -> etiket veri noktasinin ALTINDA. Noktanin ustunde
-    # bosluk kaliyor, "1.234" gibi sayilarin ust ust binmesi azaliyor.
+    # M12: Position 't' -> etiket veri noktasinin USTUNDE (eskiden 'b'
+    # idi; bar icine dusup beyaz label ile gorunmez oluyordu). Simdi
+    # noktanin ustunde, mavi renkte -- beyaz arka plan uzerinde net.
     empty_line_overlay.dataLabels = _value_only_labels(
-        "b", "[$-tr-TR]#,##0",
+        "t", "[$-tr-TR]#,##0",
         txPr=_bold_large_label_props(size_pt=10, color=_rel_line_color),
     )
     # Per-nokta etiket rengi: line etiketi noktanın ALTINDA durur.
@@ -1823,25 +1830,9 @@ def _build_ozet_charts_sheet(
             showPercent=False,
             showBubbleSize=False,
         )
-        _white_txpr = _bold_large_label_props(size_pt=10, color="FFFFFF")
-        for _i, (_t, _b) in enumerate(zip(_tonaj_vals, _bos_vals)):
-            _bar_frac = _t / _max_ton
-            _line_frac = _b / _max_bos
-            # Etiket ALTTA oldugu icin nokta bar'in az uzerinde bile
-            # olsa etiket bar icine dusuyor. Marj (0.05) ekleyip
-            # sinir durumlari da beyazla kapaniyor.
-            if _line_frac < _bar_frac + 0.05:
-                _dlbl = DataLabel(
-                    idx=_i,
-                    showVal=True,
-                    showLegendKey=False,
-                    showCatName=False,
-                    showSerName=False,
-                    showPercent=False,
-                    showBubbleSize=False,
-                    txPr=_white_txpr,
-                )
-                _line_series.dLbls.dLbl.append(_dlbl)
+        # M12: Position 't' (ust) kullaniyoruz artik -- per-point beyaz
+        # override gerekmiyor cunku label noktanin ustunde, bar icine
+        # dusmez. Eski "beyaz for conflict" blogu kaldirildi.
     # Secondary Y ekseni — axId=200, crossAx=10 (catAx), crosses='max'
     # (grafik sağ tarafında), axPos='r' (SAĞA). openpyxl default olarak
     # axPos'u 'l' bırakıyor; iki valAx da 'l' derse Excel'in şeması
@@ -3333,20 +3324,20 @@ def _build_uretim_yeri_karsilastirma_sheet(
                     cell.fill = _COMPUTED_FILL
                 if j == 0:
                     cell.alignment = _LEFT
-                elif j == 8:  # Toplam (%)
+                elif j == 8:  # Toplam (%) — M9: virgulden sonrasi yok
                     cell.alignment = _RIGHT
-                    cell.number_format = "0.0%"
-                elif j == 12:  # Sapma (%)
+                    cell.number_format = "0%"
+                elif j == 12:  # Sapma (%) — M10: virgulden sonrasi yok
                     cell.alignment = _RIGHT
                     if sapma is not None and sapma != 0:
-                        cell.number_format = "\"+\"0.0%;\"-\"0.0%"
+                        cell.number_format = "\"+\"0%;\"-\"0%"
                         # M18: hedefin uzerinde (pozitif) = kirmizi/bold;
                         # hedefin altinda (negatif) = notr siyah (font
                         # ekleme yok). Hedefi gecmek istemiyoruz.
                         if sapma > 0:
                             cell.font = Font(bold=True, color="BE123C")
                     else:
-                        cell.number_format = "0.0%"
+                        cell.number_format = "0%"
                 elif j == 13:  # Dolu Konteyner Başına Yük
                     cell.alignment = _RIGHT
                     cell.number_format = "0.00"
@@ -3391,10 +3382,16 @@ def _build_uretim_yeri_karsilastirma_sheet(
         else:
             ton_per_total = (totals["tonnage"] / totals["full"]) if totals["full"] else 0
         total_hedef = totals["hedef"] if totals["hedef"] > 0 else None
-        # M17: TOPLAM satirinda Sapma % kaldirildi. Toplam sapma =
-        # toplam tonaj / toplam hedef; tesis-bazli sapmalarin
-        # ortalamasi degil -- farkli aggregation, yanilticiydi.
+        # M8: W36 ve sonrasi tablolarda TOPLAM Tonaj Sapma % hesaplanir
+        # (M17'de tamamen kaldirilmisti -- yeni istek: sadece W36+ icin
+        # geri geldi). Formul: (toplam_tonaj - toplam_hedef) / toplam_hedef.
         total_sapma = None
+        try:
+            _wnum = int(w.split("-W")[-1])
+        except (ValueError, IndexError):
+            _wnum = 0
+        if _wnum >= 36 and total_hedef and total_hedef > 0:
+            total_sapma = (totals["tonnage"] - total_hedef) / total_hedef
         total_hedef_kont = (
             totals["hedef_kont"] if _any_hk_wk else None
         )
@@ -3420,18 +3417,18 @@ def _build_uretim_yeri_karsilastirma_sheet(
             cell.border = _BORDER
             if j == 0:
                 cell.alignment = _RIGHT
-            elif j == 8:  # Toplam %
+            elif j == 8:  # Toplam % — M9: virgulden sonrasi yok
                 cell.alignment = _RIGHT
-                cell.number_format = "0.0%"
-            elif j == 12:  # Sapma (%) — M17: total_sapma zaten None
+                cell.number_format = "0%"
+            elif j == 12:  # Sapma (%) — M10: virgulden sonrasi yok
                 cell.alignment = _RIGHT
                 if total_sapma is not None and total_sapma != 0:
-                    cell.number_format = "\"+\"0.0%;\"-\"0.0%"
+                    cell.number_format = "\"+\"0%;\"-\"0%"
                     # M18: pozitif = kirmizi/bold, negatif = notr siyah.
                     if total_sapma > 0:
                         cell.font = Font(bold=True, color="BE123C")
                 else:
-                    cell.number_format = "0.0%"
+                    cell.number_format = "0%"
             elif j == 13:  # ton/konteyner
                 cell.alignment = _RIGHT
                 cell.number_format = "0.00"
@@ -3662,6 +3659,9 @@ def _build_ana_data_sheet(
     renk) bir satır. Kullanıcı bu sayfayı pivot table kaynağı olarak
     kullanıp analiz sayfalarında olmayan soruları cevaplayabiliyor."""
     ws = wb.create_sheet("Ana Data Sayfası")
+    # Kullanici istegi: sheet gizli (hidden). Pivot kaynak olarak lazim
+    # oldugunda "Göster" ile acilir, silinmiyor.
+    ws.sheet_state = "hidden"
     headers = [
         "Hafta", "Hafta Aralığı", "Ay", "Yıl",
         "Üretim Yeri", "Bölüm", "Renk",
@@ -4001,7 +4001,8 @@ def _build_dolu_konteyner_ozeti_sheet(
                 cell.number_format = "#,##0"
                 if show_delta and col_idx == len(row_vals) \
                         and delta_val is not None and delta_val != 0:
-                    cell.number_format = "\"+\"0.0%;\"-\"0.0%"
+                    # M6: virgulden sonrasini verme (0% format, 0.0% degil)
+                    cell.number_format = "\"+\"0%;\"-\"0%"
                     # M18: konteyner sayisi artmasi (pozitif) = kirmizi;
                     # azalmasi (negatif) = notr siyah. Dolu artmak
                     # stok/maliyet, istemiyoruz.
@@ -4042,7 +4043,8 @@ def _build_dolu_konteyner_ozeti_sheet(
             cell.number_format = "#,##0"
             if show_delta and col_idx == len(total_vals) \
                     and tot_delta is not None and tot_delta != 0:
-                cell.number_format = "\"+\"0.0%;\"-\"0.0%"
+                # M6: virgulden sonrasini verme
+                cell.number_format = "\"+\"0%;\"-\"0%"
                 # M18: pozitif = kirmizi, negatif = notr.
                 if tot_delta > 0:
                     cell.font = Font(bold=True, color="BE123C")
@@ -4060,6 +4062,14 @@ def _build_dolu_konteyner_ozeti_sheet(
 
     ws.freeze_panes = None
     _autofit(ws, headers)
+    # M4: Uretim Yeri sutununu daralt (autofit bazen cok genis yapiyor).
+    ws.column_dimensions["A"].width = 20
+    # M5: Son sutun (Bir Önceki Haftaya Göre Artış) daralt, baslik
+    # wrap_text=True zaten set (3951). Column genisligi autofit header'a
+    # gore cok acip, daralt.
+    if show_delta:
+        last_col_letter = get_column_letter(len(headers))
+        ws.column_dimensions[last_col_letter].width = 12
 
 
 def _build_yari_mamul_tonaj_ozeti_sheet(
@@ -4380,12 +4390,14 @@ def _build_yari_mamul_tonaj_ozeti_sheet(
     for series in main_chart.series:
         gp = GraphicalProperties(solidFill="1F3A8A")
         series.graphicalProperties = gp
+    # M7: haftalar arttikca bar ustu degerler sikisiyordu -> font 10 -> 8
     main_chart.dataLabels = _value_only_labels(
         "t", "#,##0",
-        txPr=_bold_large_label_props(size_pt=10, color="0F172A"),
+        txPr=_bold_large_label_props(size_pt=8, color="0F172A"),
     )
+    # M7: grafik genisligini artir (22 -> 36 cm), daha fazla hafta sigsin
     main_chart.height = 10
-    main_chart.width = 22
+    main_chart.width = 36
     # Hidden data col overlayler icin kritik — plotVisOnly=0 olmali.
     main_chart.visible_cells_only = False
 
@@ -4432,10 +4444,11 @@ def _build_yari_mamul_tonaj_ozeti_sheet(
         if _last_wk:
             _wk_tgts = targets_by_week_site.get(_last_wk, {})
             _last_tgt = sum(float(v or 0) for v in _wk_tgts.values())
-        _label_color = (
-            "FFFFFF" if _last_tgt > 0 and _last_tgt < _last_bar
-            else _HEDEF_COLOR
-        )
+        # M7: eskiden hedef bar icinde kalirsa beyaz etiket uyguluyorduk
+        # -- ama beyaz okunmuyordu. Simdi her zaman siyah (0F172A) --
+        # hem beyaz arka planda hem turuncu bar uzerinde (soft FDBA74)
+        # okunabilir.
+        _label_color = "0F172A"
         for s in _tgt_line_main.series:
             marker = _Marker(symbol="circle", size=6)
             m_gp = GraphicalProperties(solidFill="FFFFFF")
