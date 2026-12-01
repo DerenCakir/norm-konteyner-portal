@@ -36,14 +36,24 @@ def _build_engine() -> Engine:
         of freezing the user's request.
     """
     settings = get_settings()
+    url = settings.database_url
+    connect_args: dict = {"connect_timeout": 5}
+    # Supabase Transaction Pooler + psycopg v3 uyumsuzlugu:
+    # Pooler her transaction'i farkli backend'e multiplex ediyor; ama
+    # psycopg v3 default olarak server-side prepared statement cacheliyor
+    # (_pg3_N adlariyla). Ikinci transaction baska bir backend'e duserse
+    # "prepared statement ... already exists" hatasi aliyor.
+    # prepare_threshold=None -> prepared statement'leri devre disi birak.
+    if "+psycopg://" in url or url.startswith("postgresql+psycopg3://"):
+        connect_args["prepare_threshold"] = None
     return create_engine(
-        settings.database_url,
+        url,
         pool_pre_ping=True,
         pool_recycle=300,
         pool_size=15,
         max_overflow=25,
         pool_timeout=10,
-        connect_args={"connect_timeout": 5},
+        connect_args=connect_args,
         future=True,
     )
 
