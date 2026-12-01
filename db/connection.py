@@ -37,15 +37,27 @@ def _build_engine() -> Engine:
     """
     settings = get_settings()
     url = settings.database_url
-    connect_args: dict = {"connect_timeout": 5}
-    # Supabase Transaction Pooler + psycopg v3 uyumsuzlugu:
-    # Pooler her transaction'i farkli backend'e multiplex ediyor; ama
+    # Supabase Transaction Pooler + psycopg v3 DuplicatePreparedStatement:
     # psycopg v3 default olarak server-side prepared statement cacheliyor
-    # (_pg3_N adlariyla). Ikinci transaction baska bir backend'e duserse
-    # "prepared statement ... already exists" hatasi aliyor.
-    # prepare_threshold=None -> prepared statement'leri devre disi birak.
-    if "+psycopg://" in url or url.startswith("postgresql+psycopg3://"):
-        connect_args["prepare_threshold"] = None
+    # (_pg3_N adlariyla). Pooler her transaction'i farkli backend'e
+    # multiplex ediyor -> ikinci transaction baska bir backend'e duser,
+    # oradaki cache'te ayni statement yok ama sonraki INSERT ayni _pg3_N
+    # adiyla PREPARE etmeye calisinca "already exists" hatasi aliyor.
+    #
+    # Cozum: psycopg v3 yerine psycopg2 driver'ini zorla kullan (v2'de bu
+    # sorun yok, Supabase Pooler ile stable). URL prefix'ini rewrite
+    # ediyoruz; her iki driver da requirements'ta yuklu.
+    if url.startswith("postgresql+psycopg://"):
+        url = url.replace(
+            "postgresql+psycopg://", "postgresql+psycopg2://", 1,
+        )
+    elif url.startswith("postgres://"):
+        # Railway bazen 'postgres://' olarak sunuyor (SQLAlchemy artik
+        # desteklemiyor, 'postgresql://' istiyor).
+        url = url.replace("postgres://", "postgresql+psycopg2://", 1)
+    elif url.startswith("postgresql://"):
+        # Explicit driver belirtilmemisse psycopg2'yi zorla.
+        url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
     return create_engine(
         url,
         pool_pre_ping=True,
@@ -53,7 +65,7 @@ def _build_engine() -> Engine:
         pool_size=15,
         max_overflow=25,
         pool_timeout=10,
-        connect_args=connect_args,
+        connect_args={"connect_timeout": 5},
         future=True,
     )
 
