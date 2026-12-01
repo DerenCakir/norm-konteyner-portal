@@ -1635,12 +1635,11 @@ def _build_ozet_charts_sheet(
     # bold so they pop against the colored fill. Small segments may have
     # the label spill outside, where readability falls back to the chart
     # background (acceptable trade-off; user accepted this).
-    # M11: Beyaz label yerine SIYAH. Pozisyon "ctr" (segment icinde,
-    # original konumla ayni) -- "outEnd" stacked bar icin gecersiz
-    # Excel semasinda ve tum chart'larin kaybolmasina neden oluyordu.
+    # M11 REVERT: Chart kaybi yasandigi icin orijinal konfige geri
+    # donuldu. Siyah yazi istegi daha sonra guvenli bir sekilde
+    # yapilabilir.
     chart1.dataLabels = _value_only_labels(
-        "ctr",
-        txPr=_bold_large_label_props(size_pt=9, color="0F172A"),
+        "ctr", txPr=_white_bold_label_props(),
     )
     chart1.legend.position = "b"
     chart1.legend.overlay = False
@@ -1796,11 +1795,10 @@ def _build_ozet_charts_sheet(
         gp = GraphicalProperties()
         gp.line = LineProperties(solidFill=_rel_line_color, w=28000)
         s.graphicalProperties = gp
-    # M12: Position 't' -> etiket veri noktasinin USTUNDE (eskiden 'b'
-    # idi; bar icine dusup beyaz label ile gorunmez oluyordu). Simdi
-    # noktanin ustunde, mavi renkte -- beyaz arka plan uzerinde net.
+    # M12 REVERT: Orijinal position "b" -- chart kaybi yasandigi icin
+    # geri alindi.
     empty_line_overlay.dataLabels = _value_only_labels(
-        "t", "[$-tr-TR]#,##0",
+        "b", "[$-tr-TR]#,##0",
         txPr=_bold_large_label_props(size_pt=10, color=_rel_line_color),
     )
     # Per-nokta etiket rengi: line etiketi noktanın ALTINDA durur.
@@ -1831,9 +1829,23 @@ def _build_ozet_charts_sheet(
             showPercent=False,
             showBubbleSize=False,
         )
-        # M12: Position 't' (ust) kullaniyoruz artik -- per-point beyaz
-        # override gerekmiyor cunku label noktanin ustunde, bar icine
-        # dusmez. Eski "beyaz for conflict" blogu kaldirildi.
+        # M12 REVERT: Per-point beyaz override blogu geri getirildi.
+        _white_txpr = _bold_large_label_props(size_pt=10, color="FFFFFF")
+        for _i, (_t, _b) in enumerate(zip(_tonaj_vals, _bos_vals)):
+            _bar_frac = _t / _max_ton
+            _line_frac = _b / _max_bos
+            if _line_frac < _bar_frac + 0.05:
+                _dlbl = DataLabel(
+                    idx=_i,
+                    showVal=True,
+                    showLegendKey=False,
+                    showCatName=False,
+                    showSerName=False,
+                    showPercent=False,
+                    showBubbleSize=False,
+                    txPr=_white_txpr,
+                )
+                _line_series.dLbls.dLbl.append(_dlbl)
     # Secondary Y ekseni — axId=200, crossAx=10 (catAx), crosses='max'
     # (grafik sağ tarafında), axPos='r' (SAĞA). openpyxl default olarak
     # axPos'u 'l' bırakıyor; iki valAx da 'l' derse Excel'in şeması
