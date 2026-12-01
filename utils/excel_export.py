@@ -1635,10 +1635,11 @@ def _build_ozet_charts_sheet(
     # bold so they pop against the colored fill. Small segments may have
     # the label spill outside, where readability falls back to the chart
     # background (acceptable trade-off; user accepted this).
-    # M11: Beyaz label yerine SIYAH. Pozisyon "outEnd" (bar ustu), beyaz
-    # arka plan uzerinde siyah net okunur.
+    # M11: Beyaz label yerine SIYAH. Pozisyon "ctr" (segment icinde,
+    # original konumla ayni) -- "outEnd" stacked bar icin gecersiz
+    # Excel semasinda ve tum chart'larin kaybolmasina neden oluyordu.
     chart1.dataLabels = _value_only_labels(
-        "outEnd",
+        "ctr",
         txPr=_bold_large_label_props(size_pt=9, color="0F172A"),
     )
     chart1.legend.position = "b"
